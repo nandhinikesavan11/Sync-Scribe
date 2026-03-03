@@ -1,0 +1,88 @@
+======================================================================
+                         COLLAB-DOC
+           High-Performance Scalable Collaborative Editor
+======================================================================
+
+1. PROJECT OVERVIEW
+----------------------------------------------------------------------
+Collab-Doc is a "Backend-Heavy" distributed system designed to mimic 
+the real-time collaborative capabilities of Google Docs. It leverages 
+Operational Transformation (OT) for conflict resolution and a multi-tier 
+storage strategy to ensure sub-50ms latency across a clustered 
+environment.
+
+2. SYSTEM ARCHITECTURE (THE BLUEPRINT)
+----------------------------------------------------------------------
+* REAL-TIME LAYER: 
+  - Spring Boot + WebSockets (STOMP).
+  - Uses Redis Pub/Sub to synchronize state across 10+ server instances.
+  - Stateful connection management via SimpMessagingTemplate.
+
+* THE CONFLICT LAYER (OT ENGINE):
+  - Logic: Implements Operational Transformation to merge concurrent 
+    Insert(index, char) and Delete(index) operations.
+  - Versioning: Uses Version Vectors to "rebase" edits if a client 
+    submits a change against an outdated document version.
+
+* THE STORAGE STRATEGY:
+  - Hot Data (Redis): Every keystroke (Delta) is stored in Redis 
+    Streams/Sorted Sets for immediate broadcast.
+  - Cold Data (Postgres): A background "Snapshorter" task collapses 
+    every 50–100 deltas into a permanent snapshot in PostgreSQL.
+  - Assets (MinIO): S3-compatible object storage for images/files.
+
+3. CORE FEATURES (A-Z)
+----------------------------------------------------------------------
+[A] Document Sharding: Efficient user distribution across the cluster.
+[B] Live Awareness: Real-time "User is typing..." and cursor tracking 
+    stored in Redis with short TTL.
+[C] Optimistic UI: Local text updates instantly on the Angular side 
+    while the backend processes the "math" in the background.
+[D] Time Travel (History): Ability to fetch snapshots + deltas to 
+    reconstruct the document state at any specific timestamp.
+[E] Persistence Guard: ACID compliant transactions to ensure no data 
+    loss during the delta-to-snapshot conversion.
+
+4. USER EXPERIENCE FLOW
+----------------------------------------------------------------------
+1. AUTHENTICATION: 
+   - Secure Login/Signup via Spring Security + BCrypt.
+   - JWT issued for REST API and WebSocket handshake authentication.
+
+2. DASHBOARD: 
+   - View owned/shared documents with "Live Indicators" (green pulse 
+     if active users are inside).
+
+3. THE EDITOR (MONACO):
+   - High-performance editor (VS Code engine).
+   - Presence Bubbles: Visual avatars of active collaborators.
+   - Remote Cursors: Color-coded lines showing Sarah or John typing.
+
+4. ASSET MANAGEMENT:
+   - Drag-and-drop image uploads.
+   - Multipart upload to MinIO with instant URL broadcasting.
+
+5. TECHNICAL STACK SUMMARY
+----------------------------------------------------------------------
+CATEGORY             | TECHNOLOGY
+----------------------------------------------------------------------
+Frontend Framework   | Angular (Latest)
+Editor Engine        | Monaco Editor
+Backend Framework    | Spring Boot 3 (Java/Maven)
+Real-time Comms      | WebSockets / STOMP
+Primary Database     | PostgreSQL (Metadata & Snapshots)
+Cache / Message Bus  | Redis (Pub/Sub & Delta Buffer)
+Object Storage       | MinIO (S3 Compatible)
+Security             | JWT + BCrypt
+----------------------------------------------------------------------
+
+6. PERFORMANCE GOALS
+----------------------------------------------------------------------
+- Latency Budget: < 50ms for local echo and remote broadcast.
+- Concurrency: Designed to handle thousands of simultaneous connections.
+- Reliability: Distributed state management via Redis to prevent 
+  single points of failure.
+
+======================================================================
+Generated: 2026-02-27 | System: Collab-Doc Specification
+======================================================================

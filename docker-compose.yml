@@ -1,0 +1,45 @@
+services:
+  # Primary Database
+  postgres:
+    image: postgres:16
+    container_name: collab-doc-db
+    environment:
+      POSTGRES_USER: collab_admin
+      POSTGRES_PASSWORD: collab_password
+      POSTGRES_DB: collab_doc
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    # docker exec -i collab-doc-db psql -U collab_admin -d collab_doc < init.sql
+
+    # Real-time Message Broker & Delta Cache
+  redis:
+    image: redis:7-alpine
+    container_name: collab-doc-redis
+    ports:
+      - "6379:6379"
+
+  # Object Storage (S3-compatible Buckets)
+  minio:
+    image: minio/minio
+    container_name: collab-doc-minio
+    ports:
+      - "9000:9000" # API
+      - "9001:9001" # Console UI
+    environment:
+      MINIO_ROOT_USER: minio_admin
+      MINIO_ROOT_PASSWORD: minio_password
+    command: server /data --console-address ":9001"
+
+  # Automatic Bucket Creation
+  minio-setup:
+    image: minio/mc
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c " until (/usr/bin/mc alias set myminio http://minio:9000 minio_admin minio_password) do echo '...waiting for minio service...' && sleep 1; done; /usr/bin/mc mb myminio/document-assets || true; /usr/bin/mc anonymous set public myminio/document-assets || true; exit 0; "
+
+volumes:
+  pgdata:

@@ -1,0 +1,111 @@
+======================================================================
+API & METHOD FUNCTIONALITIES: ANGULAR <-> SPRING BOOT CONTRACT
+======================================================================
+
+A. REST ENDPOINTS (MANAGEMENT)
+----------------------------------------------------------------------
+METHOD  | ENDPOINT                | FUNCTIONALITY
+----------------------------------------------------------------------
+POST    | /api/auth/register      | User signup with BCrypt password hashing.
+POST    | /api/auth/login         | Validates credentials and returns a JWT.
+GET     | /api/docs               | Returns all documents owned by the logged-in user.
+POST    | /api/docs               | Creates a new document; initializes version at 0.
+GET     | /api/docs/{id}          | Fetches the full current snapshot from Postgres.
+GET     | /api/docs/{id}/history  | Fetches all edit_history rows since a specific version.
+POST    | /api/assets/upload      | Multipart upload to MinIO; returns the minio_key.
+
+---
+
+B. WEBSOCKET DESTINATIONS (REAL-TIME)
+----------------------------------------------------------------------
+DESTINATION              | MODE    | FUNCTIONALITY
+----------------------------------------------------------------------
+/app/doc/{id}/edit       | SEND    | Frontend sends a Delta. Backend performs 
+                         |         | OT Math then saves to Redis.
+                         |         |
+/topic/doc/{id}/updates  | RECEIVE | Broadcasts the "Transformed" edit to 
+                         |         | all other users in the doc.
+                         |         |
+/app/doc/{id}/cursor     | SEND    | Updates User X's cursor position (X, Y) 
+                         |         | in Redis.
+                         |         |
+/topic/doc/{id}/presence | RECEIVE | Broadcasts the list of active 
+                         |         | usernames/cursors in the doc.
+
+---
+
+C. HOW TO TEST (CURL EXAMPLES)
+----------------------------------------------------------------------
+
+1. REGISTER
+curl -X POST http://localhost:8080/api/auth/register \
+     -H "Content-Type: application/json" \
+     -d '{"username": "rishi", "email": "rishi@example.com", "password": "password123"}'
+Expected: 200 OK "User registered successfully!"
+
+2. LOGIN
+curl -X POST http://localhost:8080/api/auth/login \
+     -H "Content-Type: application/json" \
+     -d '{"username": "rishi", "password": "password123"}'
+Expected: 200 OK {"token": "eyJhbG...", "username": "rishi", ...}
+(Copy the token for subsequent requests)
+
+3. GET ALL DOCUMENTS
+curl -X GET http://localhost:8080/api/docs \
+     -H "Authorization: Bearer <YOUR_TOKEN>"
+Expected: 200 OK [{"id": "uuid", "title": "ProjectBlueprint", ...}]
+
+4. CREATE DOCUMENT
+curl -X POST "http://localhost:8080/api/docs?title=ProjectBlueprint" \
+     -H "Authorization: Bearer <YOUR_TOKEN>"
+Expected: 200 OK {"id": "uuid", "title": "ProjectBlueprint", "version": 0, ...}
+
+5. FETCH DOCUMENT SNAPSHOT (COLD DATA / POSTGRES)
+curl -X GET "http://localhost:8080/api/docs/<ID>" \
+     -H "Authorization: Bearer <YOUR_TOKEN>"
+Expected: 200 OK {"id": "ID", "currentContent": "H", "version": 0, ...}
+
+6. FETCH EDIT HISTORY (SINCE VERSION V)
+curl -X GET "http://localhost:8080/api/docs/<ID>/history?version=0" \
+     -H "Authorization: Bearer <YOUR_TOKEN>"
+Expected: 200 OK [{"id": 1, "operation": {...}, "version": 1}]
+
+7. UPLOAD ASSET
+curl -X POST http://localhost:8080/api/assets/upload \
+     -H "Authorization: Bearer <YOUR_TOKEN>" \
+     -F "file=@/path/to/your/image.png"
+Expected: 200 OK "http://localhost:9000/document-assets/..."
+
+---
+
+D. WEBSOCKET HANDSHAKE (STOMP)
+----------------------------------------------------------------------
+Endpoint: ws://localhost:8080/ws
+- Subscriptions: /topic/doc/{id}/updates
+- Send Delta:
+  DEST: /app/doc/{id}/edit
+  BODY: {"documentId": "uuid", "op": "INSERT", "pos": 0, "charVal": "H", "version": 0}
+
+- Send Cursor:
+  DEST: /app/doc/{id}/cursor
+  BODY: {"userId": "rishi", "x": 10, "y": 20}
+
+---
+
+E. FAQ / SYSTEM CLARIFICATIONS
+----------------------------------------------------------------------
+- Q: What's the difference between CREATE DOCUMENT and UPLOAD ASSET?
+  A: CREATE DOCUMENT initializes a document metadata entry in PostgreSQL, 
+     making it ready for real-time text collaboration.
+     UPLOAD ASSET is for binary files (images/PDFs) that you'd likely 
+     want to EMBED in a document. It stores them in MinIO (Object Storage) 
+     and returns a persistent URL.
+
+- Q: What's the difference between /api/docs/{id} and /api/docs/{id}/history?
+  A: /api/docs/{id} gives you the "Full Truth" (the latest snapshot).
+     /api/docs/{id}/history gives you the "Changes" (Deltas) since you 
+     last synced. This is crucial for catching up clients that were 
+     briefly offline.
+
+======================================================================
+Generated: 2026-03-01
